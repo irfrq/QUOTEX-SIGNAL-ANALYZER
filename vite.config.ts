@@ -10,9 +10,17 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Strips the raw-upload fallback loader from built dist/index.html
+      {
+        name: 'strip-static-fallback-in-build',
+        apply: 'build',
+        transformIndexHtml(html: string): string {
+          return html
+            .replace(/<!-- STATIC_FALLBACK_START -->[\s\S]*?<!-- STATIC_FALLBACK_END -->\s*/g, '')
+            .replace(/\s+onerror="[^"]*"/g, '');
+        },
+      },
+      // Copies src/assets into dist/, syncs php-hosting/, and updates public/fallback/
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -26,10 +34,38 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          // Do not duplicate public/fallback inside dist/ or php-hosting/
+          const distFallback = path.resolve(distDir, 'fallback');
+          if (fs.existsSync(distFallback)) {
+            fs.rmSync(distFallback, {recursive: true, force: true});
+          }
+
+          // Sync clean production bundle to php-hosting/
           const phpHostingDir = path.resolve(__dirname, 'php-hosting');
           if (fs.existsSync(distDir)) {
             fs.rmSync(phpHostingDir, {recursive: true, force: true});
             fs.cpSync(distDir, phpHostingDir, {recursive: true, force: true});
+          }
+
+          // Update public/fallback/app.js and app.css for raw-repo PHP uploads
+          const assetsDir = path.resolve(distDir, 'assets');
+          const fallbackDir = path.resolve(__dirname, 'public/fallback');
+          if (fs.existsSync(assetsDir)) {
+            const files = fs.readdirSync(assetsDir);
+            const jsFile = files.find((f) => /^index-.*\.js$/.test(f));
+            const cssFile = files.find((f) => /^index-.*\.css$/.test(f));
+            if (jsFile && cssFile) {
+              fs.mkdirSync(fallbackDir, {recursive: true});
+              fs.copyFileSync(
+                path.join(assetsDir, jsFile),
+                path.join(fallbackDir, 'app.js')
+              );
+              fs.copyFileSync(
+                path.join(assetsDir, cssFile),
+                path.join(fallbackDir, 'app.css')
+              );
+            }
           }
         },
       },

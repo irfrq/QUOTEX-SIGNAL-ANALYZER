@@ -24,6 +24,33 @@
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-[#080C16] dark:text-slate-100 antialiased selection:bg-sky-500/30">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <!-- STATIC_FALLBACK_START -->
+    <script>
+      (function () {
+        var loaded = false;
+        window.__loadStaticFallback = function () {
+          if (loaded || window.__QUOTEX_APP_READY__) return;
+          loaded = true;
+          var css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = './public/fallback/app.css';
+          document.head.appendChild(css);
+
+          var script = document.createElement('script');
+          script.type = 'module';
+          script.src = './public/fallback/app.js';
+          document.body.appendChild(script);
+        };
+        window.addEventListener('load', function () {
+          setTimeout(function () {
+            if (!window.__QUOTEX_APP_READY__) {
+              window.__loadStaticFallback();
+            }
+          }, 300);
+        });
+      })();
+    </script>
+    <!-- STATIC_FALLBACK_END -->
+    <script type="module" src="/src/main.tsx" onerror="window.__loadStaticFallback && window.__loadStaticFallback()"></script>
   </body>
 </html>
