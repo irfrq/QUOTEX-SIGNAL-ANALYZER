@@ -1,0 +1,6 @@
+{
+  "name": "Quotex Signal Analyzer",
+  "description": "Real-time 12-step currency pair signal collection and majority analysis terminal (V1).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
