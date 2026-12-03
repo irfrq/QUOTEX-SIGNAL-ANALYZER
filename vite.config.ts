@@ -47,26 +47,6 @@ export default defineConfig(() => {
             fs.rmSync(phpHostingDir, {recursive: true, force: true});
             fs.cpSync(distDir, phpHostingDir, {recursive: true, force: true});
           }
-
-          // Update public/fallback/app.js and app.css for raw-repo PHP uploads
-          const assetsDir = path.resolve(distDir, 'assets');
-          const fallbackDir = path.resolve(__dirname, 'public/fallback');
-          if (fs.existsSync(assetsDir)) {
-            const files = fs.readdirSync(assetsDir);
-            const jsFile = files.find((f) => /^index-.*\.js$/.test(f));
-            const cssFile = files.find((f) => /^index-.*\.css$/.test(f));
-            if (jsFile && cssFile) {
-              fs.mkdirSync(fallbackDir, {recursive: true});
-              fs.copyFileSync(
-                path.join(assetsDir, jsFile),
-                path.join(fallbackDir, 'app.js')
-              );
-              fs.copyFileSync(
-                path.join(assetsDir, cssFile),
-                path.join(fallbackDir, 'app.css')
-              );
-            }
-          }
         },
       },
     ],
