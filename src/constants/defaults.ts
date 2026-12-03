@@ -16,6 +16,7 @@ export const DEFAULT_PAIRS: string[] = [
 ];
 
 export const DEFAULT_BASE_URL = 'https://ai-tradebot.com/newsignal/signal.php';
+export const LOCAL_PHP_PROXY_URL = './proxy.php';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   baseUrl: DEFAULT_BASE_URL,
@@ -37,49 +38,84 @@ export const STORAGE_KEYS = {
 
 export const PHP_PROXY_SNIPPET = `<?php
 /**
- * Optional CORS Proxy for Quotex Signal Analyzer (V1)
- * Host this file on any PHP-enabled server if the upstream endpoint
- * does not return Access-Control-Allow-Origin headers.
- * Then set API Base URL in Settings to: https://yourdomain.com/proxy.php
+ * Same-Origin PHP Proxy for Quotex Signal Analyzer (V1)
+ * Upload alongside index.html and assets/ on your PHP hosting server.
+ * In Settings, set API Base URL to: ./proxy.php
  */
+
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, Accept');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-header('Content-Type: text/plain; charset=utf-8');
+header('Pragma: no-cache');
+header('Content-Type: application/json; charset=utf-8');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
-$para = isset($_GET['para']) ? strtolower(trim($_GET['para'])) : '';
+$para = isset($_GET['para']) ? strtolower(trim((string) $_GET['para'])) : '';
 if (!preg_match('/^[a-z0-9_-]{3,16}$/', $para)) {
     http_response_code(400);
-    echo 'INVALID_PAIR';
+    echo json_encode(['error' => 'INVALID_PAIR']);
     exit;
 }
 
 $targetUrl = 'https://ai-tradebot.com/newsignal/signal.php?para=' . urlencode($para);
-$ch = curl_init($targetUrl);
-curl_setopt_array($ch, [
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_TIMEOUT => 4,
-    CURLOPT_CONNECTTIMEOUT => 3,
-    CURLOPT_FOLLOWLOCATION => false,
-    CURLOPT_HTTPHEADER => ['Cache-Control: no-cache'],
-]);
+$response = false;
+$httpCode = 0;
+$errorMsg = '';
 
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlErr = curl_error($ch);
-curl_close($ch);
+if (function_exists('curl_init')) {
+    $ch = curl_init($targetUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_USERAGENT => 'QuotexSignalAnalyzer/1.0',
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json, text/plain, */*',
+            'Cache-Control: no-cache',
+        ],
+    ]);
 
-if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-    http_response_code($httpCode ?: 502);
-    echo $curlErr ? 'PROXY_ERROR' : 'UPSTREAM_ERROR';
+    $response = curl_exec($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $errorMsg = curl_error($ch);
+    curl_close($ch);
+} elseif (ini_get('allow_url_fopen')) {
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'GET',
+            'timeout' => 8,
+            'ignore_errors' => true,
+            'header' => "Accept: application/json, text/plain, */*\\r\\nCache-Control: no-cache\\r\\n",
+        ],
+    ]);
+
+    $response = @file_get_contents($targetUrl, false, $context);
+    if (isset($http_response_header[0]) && preg_match('/\\s(\\d{3})\\s/', $http_response_header[0], $matches)) {
+        $httpCode = (int) $matches[1];
+    } elseif ($response !== false) {
+        $httpCode = 200;
+    }
+} else {
+    http_response_code(500);
+    echo json_encode(['error' => 'PHP_NO_HTTP_CLIENT']);
     exit;
 }
 
-echo trim($response);
+if ($response === false || $httpCode < 200 || $httpCode >= 300) {
+    http_response_code($httpCode >= 400 ? $httpCode : 502);
+    echo json_encode([
+        'error' => $errorMsg !== '' ? 'PROXY_FETCH_ERROR' : 'UPSTREAM_ERROR',
+        'status' => $httpCode,
+    ]);
+    exit;
+}
+
+echo trim((string) $response);
 `;

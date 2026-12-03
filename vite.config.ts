@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -24,6 +25,11 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const phpHostingDir = path.resolve(__dirname, 'php-hosting');
+          if (fs.existsSync(distDir)) {
+            fs.rmSync(phpHostingDir, {recursive: true, force: true});
+            fs.cpSync(distDir, phpHostingDir, {recursive: true, force: true});
           }
         },
       },

@@ -4,11 +4,12 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Download,
   Loader2,
   Play,
   Terminal,
 } from 'lucide-react';
-import {PHP_PROXY_SNIPPET} from '../constants/defaults';
+import {LOCAL_PHP_PROXY_URL, PHP_PROXY_SNIPPET} from '../constants/defaults';
 import {buildSignalUrl, fetchSignal} from '../services/signalApi';
 import type {AppSettings, DiagnosticsResult} from '../types/quotex';
 import {formatClockTime} from '../utils/analyzer';
@@ -17,12 +18,14 @@ interface DiagnosticsPanelProps {
   pairs: string[];
   settings: AppSettings;
   initialPair?: string | null;
+  onUseLocalProxy?: () => void;
 }
 
 export function DiagnosticsPanel({
   pairs,
   settings,
   initialPair,
+  onUseLocalProxy,
 }: DiagnosticsPanelProps) {
   const [selectedPair, setSelectedPair] = useState<string>(
     initialPair && pairs.includes(initialPair)
@@ -109,6 +112,20 @@ export function DiagnosticsPanel({
       // Clipboard blocked
     }
   };
+
+  const handleDownloadProxy = () => {
+    const blob = new Blob([PHP_PROXY_SNIPPET], {type: 'application/x-php'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'proxy.php';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const usingLocalProxy = settings.baseUrl.trim() === LOCAL_PHP_PROXY_URL;
 
   return (
     <section
@@ -233,36 +250,65 @@ export function DiagnosticsPanel({
         )}
       </div>
 
-      {/* Optional PHP CORS Proxy Instructions */}
+      {/* PHP Server Hosting & Proxy Setup */}
       <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-800/80 bg-slate-50/70 dark:bg-[#0B101B] space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
             <Terminal className="h-4 w-4 text-sky-500" />
-            <span>Optional Server-Side PHP CORS Proxy (If Upstream Blocks Browser Requests)</span>
+            <span>PHP Shared Hosting Deployment & Same-Origin Proxy</span>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyProxy}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1623] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors self-start sm:self-auto"
-          >
-            {copiedProxy ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Copied proxy.php</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                <span>Copy proxy.php</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {onUseLocalProxy && !usingLocalProxy && (
+              <button
+                type="button"
+                onClick={onUseLocalProxy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors"
+              >
+                <span>Use ./proxy.php</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={handleDownloadProxy}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1623] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download proxy.php</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyProxy}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1623] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {copiedProxy ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Copied proxy.php</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy proxy.php</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
-        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-          Browser security enforces CORS on cross-origin <code className="text-sky-600 dark:text-sky-400">fetch()</code> calls.
-          If <code className="text-sky-600 dark:text-sky-400">ai-tradebot.com</code> does not send{' '}
-          <code>Access-Control-Allow-Origin: *</code>, upload this lightweight <code className="text-sky-600 dark:text-sky-400">proxy.php</code> file to your PHP hosting and update <strong>API Base URL</strong> above to your proxy URL.
-        </p>
+
+        <ol className="list-decimal list-inside space-y-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+          <li>
+            Upload the compiled <code className="text-sky-600 dark:text-sky-400">php-hosting/</code> (or{' '}
+            <code className="text-sky-600 dark:text-sky-400">dist/</code>) folder contents (<code className="text-sky-600 dark:text-sky-400">index.html</code>,{' '}
+            <code className="text-sky-600 dark:text-sky-400">assets/</code>, <code className="text-sky-600 dark:text-sky-400">proxy.php</code>, and{' '}
+            <code className="text-sky-600 dark:text-sky-400">.htaccess</code>) to your PHP server&apos;s{' '}
+            <code className="text-sky-600 dark:text-sky-400">public_html/</code> or subfolder. Do not upload raw <code className="text-sky-600 dark:text-sky-400">src/*.tsx</code> files.
+          </li>
+          <li>
+            If your hosting blocks direct browser requests or serves over HTTP, set <strong>API Base URL</strong> above to{' '}
+            <code className="text-sky-600 dark:text-sky-400">./proxy.php</code> so requests route through your PHP server.
+          </li>
+        </ol>
+
         <pre className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-900 text-slate-200 text-[11px] overflow-x-auto terminal-scroll leading-relaxed">
           <code>{PHP_PROXY_SNIPPET}</code>
         </pre>
