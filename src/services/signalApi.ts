@@ -22,9 +22,10 @@ export function buildSignalUrl(
   pair: string,
   cacheBusting: boolean
 ): string {
-  const trimmedBase = baseUrl.trim().replace(/\?+$/, '');
+  const trimmedBase = baseUrl.trim().replace(/[?&]+$/, '');
   const normalizedPair = pair.trim().toLowerCase();
-  const baseWithParam = `${trimmedBase}?para=${encodeURIComponent(normalizedPair)}`;
+  const sep = trimmedBase.includes('?') ? '&' : '?';
+  const baseWithParam = `${trimmedBase}${sep}para=${encodeURIComponent(normalizedPair)}`;
 
   if (!cacheBusting) {
     return baseWithParam;
@@ -34,15 +35,40 @@ export function buildSignalUrl(
 }
 
 /**
- * Normalizes plain-text upstream API responses.
- * Accepts ONLY exact "UP" or "DOWN" after trimming and uppercasing.
- * Any other value, empty string, HTML, or unexpected JSON resolves to "N/A".
+ * Parses upstream API responses in either JSON (e.g. ["UP"], ["DOWN"], "UP")
+ * or plain-text ("UP", "DOWN") formats.
+ * Accepts ONLY exact "UP" or "DOWN" after normalization; anything else is "N/A".
  */
-export function parsePlainTextSignal(rawText: string): {
+export function parseSignalResponse(rawText: string): {
   signal: SignalValue;
   isValid: boolean;
 } {
-  const normalized = rawText.trim().toUpperCase();
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {signal: 'N/A', isValid: false};
+  }
+
+  let candidate: string | null = null;
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === 'string') {
+      candidate = parsed[0];
+    } else if (typeof parsed === 'string') {
+      candidate = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const record = parsed as Record<string, unknown>;
+      const val = record['0'] ?? record.signal ?? record.direction ?? record.result;
+      if (typeof val === 'string') {
+        candidate = val;
+      }
+    }
+  } catch {
+    // Not JSON — fall back to plain text
+    candidate = trimmed;
+  }
+
+  const normalized = candidate ? candidate.trim().toUpperCase() : '';
   if (normalized === 'UP') {
     return {signal: 'UP', isValid: true};
   }
@@ -104,7 +130,7 @@ export async function fetchSignal(options: {
       cache: 'no-store',
       mode: 'cors',
       headers: {
-        Accept: 'text/plain, */*',
+        Accept: 'application/json, text/plain, */*',
       },
       signal: timeoutController.signal,
     });
@@ -129,7 +155,7 @@ export async function fetchSignal(options: {
 
     const rawText = await response.text();
     const trimmedPreview = rawText.trim().slice(0, 120);
-    const parsed = parsePlainTextSignal(rawText);
+    const parsed = parseSignalResponse(rawText);
 
     return {
       signal: parsed.signal,
@@ -139,7 +165,7 @@ export async function fetchSignal(options: {
       errorMessage: parsed.isValid
         ? null
         : trimmedPreview
-          ? `Unexpected response "${trimmedPreview}" (expected UP or DOWN)`
+          ? `Unexpected response "${trimmedPreview}" (expected UP, DOWN, or ["UP"]/["DOWN"])`
           : 'Empty response body received',
       isCorsSuspected: false,
       durationMs,

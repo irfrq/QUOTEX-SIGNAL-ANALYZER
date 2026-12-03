@@ -19,7 +19,7 @@ export const DEFAULT_BASE_URL = 'https://ai-tradebot.com/newsignal/signal.php';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   baseUrl: DEFAULT_BASE_URL,
-  requestTimeoutMs: 4500,
+  requestTimeoutMs: 8000,
   cacheBusting: true,
   pollingIntervalSec: 5,
   entriesPerCycle: 12,
