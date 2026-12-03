@@ -111,6 +111,13 @@ export function loadStoredSettings(): AppSettings {
         parsed.entriesPerCycle <= 60
           ? Math.round(parsed.entriesPerCycle)
           : DEFAULT_SETTINGS.entriesPerCycle,
+      visibleEntriesLimit:
+        parsed.visibleEntriesLimit === 'all' ||
+        parsed.visibleEntriesLimit === 6 ||
+        parsed.visibleEntriesLimit === 4 ||
+        parsed.visibleEntriesLimit === 0
+          ? parsed.visibleEntriesLimit
+          : DEFAULT_SETTINGS.visibleEntriesLimit,
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean'
           ? parsed.soundEnabled

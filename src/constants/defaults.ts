@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cacheBusting: true,
   pollingIntervalSec: 5,
   entriesPerCycle: 12,
+  visibleEntriesLimit: 'all',
   soundEnabled: false,
   animationsEnabled: true,
   autoStart: true,

@@ -170,6 +170,12 @@ export function useWidgetEngine(settings: AppSettings) {
     }
   }, []);
 
+  const resetAllWidgets = useCallback(() => {
+    for (const scheduler of schedulersRef.current.values()) {
+      scheduler.reset();
+    }
+  }, []);
+
   const renamePairInWidgets = useCallback((oldPair: string, newPair: string) => {
     setWidgetConfigs((prev) =>
       prev.map((w) => {
@@ -196,6 +202,7 @@ export function useWidgetEngine(settings: AppSettings) {
     toggleMinimizeWidget,
     pauseAllWidgets,
     resumeAllWidgets,
+    resetAllWidgets,
     renamePairInWidgets,
   };
 }

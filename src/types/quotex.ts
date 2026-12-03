@@ -74,6 +74,8 @@ export interface WidgetConfig {
   createdAt: number;
 }
 
+export type VisibleEntriesLimit = 'all' | 6 | 4 | 0;
+
 export interface WidgetRuntimeState {
   id: string;
   pair: string;
@@ -84,6 +86,7 @@ export interface WidgetRuntimeState {
   entries: SignalEntry[];
   analysis: SignalAnalysis;
   finalRecommendation: FinalRecommendation | null;
+  previousRecommendation: FinalRecommendation | null;
   inFlightEntryNumber: number | null;
   countdownSeconds: number;
   connectionHealth: ConnectionHealth;
@@ -98,6 +101,7 @@ export interface AppSettings {
   cacheBusting: boolean;
   pollingIntervalSec: number;
   entriesPerCycle: number;
+  visibleEntriesLimit: VisibleEntriesLimit;
   soundEnabled: boolean;
   animationsEnabled: boolean;
   autoStart: boolean;

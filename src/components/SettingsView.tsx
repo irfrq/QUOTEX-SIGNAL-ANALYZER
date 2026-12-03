@@ -213,7 +213,33 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label
+                htmlFor="visible-entries-limit"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Visible Signal Rows in Widget
+              </label>
+              <select
+                id="visible-entries-limit"
+                value={String(settings.visibleEntriesLimit)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onUpdateSettings({
+                    visibleEntriesLimit:
+                      val === 'all' ? 'all' : (Number(val) as 6 | 4 | 0),
+                  });
+                }}
+                className="w-full px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C16] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              >
+                <option value="all">Show All Entries (No Scrollbar)</option>
+                <option value="6">Show Last 6 Entries</option>
+                <option value="4">Show Last 4 Entries</option>
+                <option value="0">Hide Rows (Analysis &amp; Entry 13 Only)</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <label className="flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C16] cursor-pointer">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Auto-start on reload

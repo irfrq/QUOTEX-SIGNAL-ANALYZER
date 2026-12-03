@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
   cacheBusting: true,
   pollingIntervalSec: 5,
   entriesPerCycle: 12,
+  visibleEntriesLimit: 'all',
   soundEnabled: false,
   animationsEnabled: true,
   autoStart: true,
@@ -102,6 +103,7 @@ function loadSettings() {
       cacheBusting: typeof p.cacheBusting === 'boolean' ? p.cacheBusting : DEFAULT_SETTINGS.cacheBusting,
       pollingIntervalSec: typeof p.pollingIntervalSec === 'number' ? Math.min(60, Math.max(2, Math.round(p.pollingIntervalSec))) : DEFAULT_SETTINGS.pollingIntervalSec,
       entriesPerCycle: typeof p.entriesPerCycle === 'number' ? Math.min(60, Math.max(3, Math.round(p.entriesPerCycle))) : DEFAULT_SETTINGS.entriesPerCycle,
+      visibleEntriesLimit: (p.visibleEntriesLimit === 'all' || p.visibleEntriesLimit === 6 || p.visibleEntriesLimit === 4 || p.visibleEntriesLimit === 0) ? p.visibleEntriesLimit : DEFAULT_SETTINGS.visibleEntriesLimit,
       soundEnabled: Boolean(p.soundEnabled),
       animationsEnabled: p.animationsEnabled !== false,
       autoStart: p.autoStart !== false,
@@ -300,6 +302,7 @@ class WidgetScheduler {
     this.phase = 'collecting';
     this.entries = [];
     this.finalRecommendation = null;
+    this.previousRecommendation = null;
     this.nextEntryNumber = 1;
     this.inFlightCtrl = null;
     this.inFlightEntry = null;
@@ -339,6 +342,7 @@ class WidgetScheduler {
       entries: [...this.entries],
       analysis,
       finalRecommendation: this.finalRecommendation,
+      previousRecommendation: this.previousRecommendation,
       inFlightEntryNumber: this.inFlightEntry,
       countdownSeconds,
       connectionHealth: this.status === 'paused' ? 'PAUSED' : this.inFlightEntry !== null ? 'FETCHING' : this.lastHealth,
@@ -394,6 +398,7 @@ class WidgetScheduler {
     this.phase = 'collecting';
     this.entries = [];
     this.finalRecommendation = null;
+    this.previousRecommendation = null;
     this.nextEntryNumber = 1;
     this.lastError = null;
     this.isCorsSuspected = false;
@@ -441,6 +446,7 @@ class WidgetScheduler {
           this.executeFetch(entryNum);
         }
       } else if (this.phase === 'cycle_complete_hold') {
+        if (this.finalRecommendation) this.previousRecommendation = this.finalRecommendation;
         this.cycleEpoch += 1;
         this.cycleNumber += 1;
         this.phase = 'collecting';
@@ -598,38 +604,60 @@ function renderWidgetHtml(w) {
   const s = state.settings;
   const pct = Math.min(100, (w.entries.length / s.entriesPerCycle) * 100);
   const byNum = new Map(w.entries.map((e) => [e.entryNumber, e]));
+  const allSlots = Array.from({length: s.entriesPerCycle}, (_, idx) => idx + 1);
+  let visibleSlots = allSlots;
+  if (s.visibleEntriesLimit === 0) {
+    visibleSlots = [];
+  } else if (s.visibleEntriesLimit !== 'all' && s.entriesPerCycle > s.visibleEntriesLimit) {
+    const endSlot = Math.max(s.visibleEntriesLimit, Math.min(s.entriesPerCycle, w.entries.length + (w.inFlightEntryNumber ? 1 : 0)));
+    const startSlot = Math.max(1, endSlot - s.visibleEntriesLimit + 1);
+    visibleSlots = allSlots.slice(startSlot - 1, endSlot);
+  }
+
   let rowsHtml = '';
-  for (let i = 1; i <= s.entriesPerCycle; i++) {
-    const e = byNum.get(i);
-    if (!e) {
-      const fetching = w.inFlightEntryNumber === i;
-      rowsHtml += `<div class="q-entry-row q-mono" style="color:${fetching ? '#38bdf8' : 'var(--text-muted)'}">
-        <span>ENTRY ${String(i).padStart(2, '0')} &nbsp; ${formatOffset(i * s.pollingIntervalSec)}</span>
-        <span>${fetching ? 'Fetching...' : 'Queued'}</span>
-      </div>`;
-    } else {
-      const cls = e.signal === 'UP' ? 'q-sig-up' : e.signal === 'DOWN' ? 'q-sig-down' : 'q-sig-na';
-      rowsHtml += `<div class="q-entry-row q-mono">
-        <span><strong>ENTRY ${String(e.entryNumber).padStart(2, '0')}</strong> <span style="color:var(--text-muted)">${esc(e.scheduledOffsetLabel)} · ${esc(e.timestamp)}</span></span>
-        <span style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:11px;color:var(--text-muted)">${esc(e.requestStatus)}</span>
-          <span class="q-sig-badge ${cls}">${esc(e.signal)}</span>
-        </span>
-      </div>`;
+  if (visibleSlots.length === 0) {
+    rowsHtml = `<div style="padding:10px 16px;font-size:12px;color:var(--text-muted);" class="q-mono">Individual signal rows hidden (Settings → Visible Signal Rows).</div>`;
+  } else {
+    for (const i of visibleSlots) {
+      const e = byNum.get(i);
+      if (!e) {
+        const fetching = w.inFlightEntryNumber === i;
+        rowsHtml += `<div class="q-entry-row q-mono" style="color:${fetching ? '#38bdf8' : 'var(--text-muted)'}">
+          <span>ENTRY ${String(i).padStart(2, '0')} &nbsp; ${formatOffset(i * s.pollingIntervalSec)}</span>
+          <span>${fetching ? 'Fetching...' : 'Queued'}</span>
+        </div>`;
+      } else {
+        const cls = e.signal === 'UP' ? 'q-sig-up' : e.signal === 'DOWN' ? 'q-sig-down' : 'q-sig-na';
+        rowsHtml += `<div class="q-entry-row q-mono">
+          <span><strong>ENTRY ${String(e.entryNumber).padStart(2, '0')}</strong> <span style="color:var(--text-muted)">${esc(e.scheduledOffsetLabel)} · ${esc(e.timestamp)}</span></span>
+          <span style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:11px;color:var(--text-muted)">${esc(e.requestStatus)}</span>
+            <span class="q-sig-badge ${cls}">${esc(e.signal)}</span>
+          </span>
+        </div>`;
+      }
     }
   }
 
   const a = w.analysis;
   const rec = w.finalRecommendation;
+  const prevRec = w.previousRecommendation;
   const barColor = rec ? (rec.type === 'ENTER_ON_UP' ? '#10b981' : rec.type === 'ENTER_ON_DOWN' ? '#f43f5e' : '#f59e0b') : '#0ea5e9';
   const statusText = w.status === 'paused' ? 'Paused' : w.phase === 'cycle_complete_hold' ? `Next cycle in ${w.countdownSeconds}s` : w.inFlightEntryNumber ? `Fetching #${String(w.inFlightEntryNumber).padStart(2, '0')}...` : `Next request in ${w.countdownSeconds}s`;
 
+  const prevHtml = prevRec
+    ? `<div class="q-mono" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;font-size:11px;">
+        <span style="color:var(--text-muted)">Prev Cycle #${prevRec.cycleNumber} (${esc(prevRec.completedAt)}):</span>
+        <strong style="color:${prevRec.type === 'ENTER_ON_UP' ? 'var(--up)' : prevRec.type === 'ENTER_ON_DOWN' ? 'var(--down)' : 'var(--na)'}">${esc(prevRec.label)} (${Math.max(prevRec.upPercentage, prevRec.downPercentage).toFixed(1)}%)</strong>
+      </div>`
+    : '';
+
   const recHtml = !rec
-    ? `<div style="font-size:12px;"><strong class="q-mono">ENTRY 13: FINAL SUGGESTION</strong><div style="color:var(--text-muted);margin-top:3px;">${w.entries.length === 0 ? 'Awaiting first API response...' : `Provisional majority: ${esc(a.provisionalDirection.replace(/_/g, ' '))}`}</div></div>`
+    ? `<div style="font-size:12px;"><strong class="q-mono">ENTRY 13: NEXT CANDLE PREDICTION</strong><div style="color:var(--text-muted);margin-top:3px;">${w.entries.length === 0 ? 'Awaiting first API response...' : `Provisional majority: ${esc(a.provisionalDirection.replace(/_/g, ' '))}`}</div>${prevHtml}</div>`
     : `<div class="q-entry13-card ${rec.type === 'ENTER_ON_UP' ? 'q-entry13-up' : rec.type === 'ENTER_ON_DOWN' ? 'q-entry13-down' : 'q-entry13-neutral'}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
           <div>
-            <div class="q-mono" style="font-size:11px;font-weight:700;opacity:0.8;">FINAL SIGNAL · ENTRY 13</div>
+            <div class="q-mono" style="font-size:11px;font-weight:700;opacity:0.8;">NEXT CANDLE SIGNAL · ENTRY 13</div>
             <div class="q-display" style="font-size:18px;font-weight:800;margin-top:4px;">${esc(rec.label)}</div>
           </div>
           <div class="q-mono" style="font-size:22px;font-weight:800;">${rec.type === 'ENTER_ON_UP' ? '↗' : rec.type === 'ENTER_ON_DOWN' ? '↘' : '—'}</div>
@@ -650,9 +678,9 @@ function renderWidgetHtml(w) {
           ${esc(w.connectionHealth)} · ${esc(statusText)}${w.lastRequestDurationMs !== null ? ` · ${w.lastRequestDurationMs}ms` : ''}
         </div>
       </div>
-      <div style="display:flex;gap:4px;">
+      <div style="display:flex;gap:4px;align-items:center;">
         <button class="q-btn-icon" data-action="${w.status === 'running' ? 'pause' : 'resume'}" data-id="${esc(w.id)}" title="${w.status === 'running' ? 'Pause' : 'Resume'}">${w.status === 'running' ? '⏸' : '▶'}</button>
-        <button class="q-btn-icon" data-action="reset" data-id="${esc(w.id)}" title="Reset">↺</button>
+        <button class="q-btn q-btn-sm" data-action="reset" data-id="${esc(w.id)}" title="Reset and refresh widget">↺ Reset</button>
         <button class="q-btn-icon" data-action="min" data-id="${esc(w.id)}" title="${w.minimized ? 'Expand' : 'Minimize'}">${w.minimized ? '▾' : '▴'}</button>
         <button class="q-btn-icon" data-action="remove" data-id="${esc(w.id)}" title="Remove">✕</button>
       </div>
@@ -759,9 +787,12 @@ function renderApp() {
     <div class="q-sidebar-footer">
       <div class="q-sidebar-row"><span>Monitoring</span><strong>${running > 0 ? 'Live Polling' : snaps.length > 0 ? 'Paused' : 'Idle'}</strong></div>
       <div class="q-sidebar-row q-mono"><span>Running / Paused</span><span>${running} / ${paused}</span></div>
-      ${snaps.length > 0 ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="q-btn q-btn-sm" id="q-resume-all" ${paused === 0 ? 'disabled' : ''}>Resume All</button>
-        <button class="q-btn q-btn-sm" id="q-pause-all" ${running === 0 ? 'disabled' : ''}>Pause All</button>
+      ${snaps.length > 0 ? `<div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="q-btn q-btn-sm" id="q-resume-all" ${paused === 0 ? 'disabled' : ''}>Resume All</button>
+          <button class="q-btn q-btn-sm" id="q-pause-all" ${running === 0 ? 'disabled' : ''}>Pause All</button>
+        </div>
+        <button class="q-btn q-btn-sm" id="q-reset-all">↺ Reset All Widgets</button>
       </div>` : ''}
     </div>`;
 
@@ -828,7 +859,10 @@ function renderApp() {
         <div style="display:flex;gap:6px;">
           ${['all', 'running', 'paused'].map((f) => `<button class="q-btn q-btn-sm ${state.widgetFilter === f ? 'q-btn-primary' : ''}" data-wfilter="${f}">${f.toUpperCase()}</button>`).join('')}
         </div>
-        <input id="q-widget-search" class="q-input" style="width:220px;" placeholder="Filter widgets..." value="${esc(state.widgetSearch)}" />
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${snaps.length > 0 ? `<button class="q-btn q-btn-sm" id="q-toolbar-reset-all">↺ Reset All</button>` : ''}
+          <input id="q-widget-search" class="q-input" style="width:220px;" placeholder="Filter widgets..." value="${esc(state.widgetSearch)}" />
+        </div>
       </div>
       <div class="q-widgets-grid">${filtered.map((w) => `<article class="q-card" data-widget-card="${esc(w.id)}">${renderWidgetHtml(w)}</article>`).join('') || '<div class="q-card" style="padding:32px;text-align:center;color:var(--text-muted);">No widgets match filter.</div>'}</div>`;
   } else if (state.tab === 'settings') {
@@ -866,6 +900,14 @@ function renderApp() {
             <label style="font-size:12px;">Signals/Cycle<input id="q-set-epc" type="number" class="q-input q-mono" style="margin-top:6px;" value="${s.entriesPerCycle}" /></label>
             <div style="font-size:12px;">Duration<div class="q-input q-mono" style="margin-top:6px;">${s.pollingIntervalSec * s.entriesPerCycle}s</div></div>
           </div>
+          <label style="font-size:12px;">Visible Signal Rows in Widget
+            <select id="q-set-visrows" class="q-input" style="margin-top:6px;">
+              <option value="all" ${s.visibleEntriesLimit === 'all' ? 'selected' : ''}>Show All Entries (No Scrollbar)</option>
+              <option value="6" ${s.visibleEntriesLimit === 6 ? 'selected' : ''}>Show Last 6 Entries</option>
+              <option value="4" ${s.visibleEntriesLimit === 4 ? 'selected' : ''}>Show Last 4 Entries</option>
+              <option value="0" ${s.visibleEntriesLimit === 0 ? 'selected' : ''}>Hide Rows (Analysis &amp; Entry 13 Only)</option>
+            </select>
+          </label>
           <div class="q-grid-2" style="gap:8px;">
             <label style="font-size:12px;display:flex;justify-content:space-between;padding:9px 12px;border:1px solid var(--border);border-radius:8px;"><span>Auto-start</span><input id="q-set-auto" type="checkbox" ${s.autoStart ? 'checked' : ''} /></label>
             <label style="font-size:12px;display:flex;justify-content:space-between;padding:9px 12px;border:1px solid var(--border);border-radius:8px;"><span>Sound Alerts</span><input id="q-set-sound" type="checkbox" ${s.soundEnabled ? 'checked' : ''} /></label>
@@ -1027,6 +1069,8 @@ function bindEvents() {
 
   document.getElementById('q-pause-all')?.addEventListener('click', () => { state.schedulers.forEach((s) => s.pause()); renderApp(); });
   document.getElementById('q-resume-all')?.addEventListener('click', () => { state.schedulers.forEach((s) => s.resume()); renderApp(); });
+  document.getElementById('q-reset-all')?.addEventListener('click', () => { state.schedulers.forEach((s) => s.reset()); renderApp(); });
+  document.getElementById('q-toolbar-reset-all')?.addEventListener('click', () => { state.schedulers.forEach((s) => s.reset()); renderApp(); });
 
   // Delegated widget card button actions
   document.querySelector('.q-main')?.addEventListener('click', (e) => {
@@ -1122,6 +1166,7 @@ function bindEvents() {
   document.getElementById('q-set-timeout')?.addEventListener('change', (e) => updSet({requestTimeoutMs: Math.min(30000, Math.max(1000, Number(e.target.value) || 8000))}));
   document.getElementById('q-set-int')?.addEventListener('change', (e) => { updSet({pollingIntervalSec: Math.min(60, Math.max(2, Math.round(Number(e.target.value) || 5)))}); renderApp(); });
   document.getElementById('q-set-epc')?.addEventListener('change', (e) => { updSet({entriesPerCycle: Math.min(60, Math.max(3, Math.round(Number(e.target.value) || 12)))}); renderApp(); });
+  document.getElementById('q-set-visrows')?.addEventListener('change', (e) => { const v = e.target.value; updSet({visibleEntriesLimit: v === 'all' ? 'all' : Number(v)}); renderApp(); });
   document.getElementById('q-set-cb')?.addEventListener('change', (e) => updSet({cacheBusting: e.target.checked}));
   document.getElementById('q-set-auto')?.addEventListener('change', (e) => updSet({autoStart: e.target.checked}));
   document.getElementById('q-set-sound')?.addEventListener('change', (e) => updSet({soundEnabled: e.target.checked}));

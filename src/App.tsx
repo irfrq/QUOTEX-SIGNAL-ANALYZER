@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Activity, Plus, Search, Wrench} from 'lucide-react';
+import {Activity, Plus, RotateCcw, Search, Wrench} from 'lucide-react';
 import {AddWidgetModal} from './components/AddWidgetModal';
 import {Header} from './components/Header';
 import {PairManagementView} from './components/PairManagementView';
@@ -42,6 +42,7 @@ export default function App() {
     toggleMinimizeWidget,
     pauseAllWidgets,
     resumeAllWidgets,
+    resetAllWidgets,
     renamePairInWidgets,
   } = useWidgetEngine(settings);
 
@@ -129,6 +130,7 @@ export default function App() {
         pausedWidgets={pausedCount}
         onPauseAll={pauseAllWidgets}
         onResumeAll={resumeAllWidgets}
+        onResetAll={resetAllWidgets}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -201,6 +203,7 @@ export default function App() {
                       widget={widget}
                       entriesPerCycle={settings.entriesPerCycle}
                       pollingIntervalSec={settings.pollingIntervalSec}
+                      visibleEntriesLimit={settings.visibleEntriesLimit}
                       animationsEnabled={settings.animationsEnabled}
                       onPause={pauseWidget}
                       onResume={resumeWidget}
@@ -255,15 +258,27 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="relative sm:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={widgetSearch}
-                    onChange={(e) => setWidgetSearch(e.target.value)}
-                    placeholder="Filter widgets by pair..."
-                    className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C16] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                  />
+                <div className="flex items-center gap-2">
+                  {widgets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetAllWidgets}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reset All</span>
+                    </button>
+                  )}
+                  <div className="relative sm:w-64">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={widgetSearch}
+                      onChange={(e) => setWidgetSearch(e.target.value)}
+                      placeholder="Filter widgets by pair..."
+                      className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C16] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -293,6 +308,7 @@ export default function App() {
                       widget={widget}
                       entriesPerCycle={settings.entriesPerCycle}
                       pollingIntervalSec={settings.pollingIntervalSec}
+                      visibleEntriesLimit={settings.visibleEntriesLimit}
                       animationsEnabled={settings.animationsEnabled}
                       onPause={pauseWidget}
                       onResume={resumeWidget}

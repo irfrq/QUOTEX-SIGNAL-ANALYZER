@@ -11,13 +11,14 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import type {SignalEntry, WidgetRuntimeState} from '../types/quotex';
+import type {SignalEntry, VisibleEntriesLimit, WidgetRuntimeState} from '../types/quotex';
 import {formatTimeOffset} from '../utils/analyzer';
 
 interface SignalWidgetProps {
   widget: WidgetRuntimeState;
   entriesPerCycle: number;
   pollingIntervalSec: number;
+  visibleEntriesLimit: VisibleEntriesLimit;
   animationsEnabled: boolean;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
@@ -72,6 +73,7 @@ export function SignalWidget({
   widget,
   entriesPerCycle,
   pollingIntervalSec,
+  visibleEntriesLimit,
   animationsEnabled,
   onPause,
   onResume,
@@ -80,7 +82,7 @@ export function SignalWidget({
   onRemove,
   onOpenDiagnostics,
 }: SignalWidgetProps) {
-  const {analysis, finalRecommendation} = widget;
+  const {analysis, finalRecommendation, previousRecommendation} = widget;
   const collectedCount = widget.entries.length;
   const progressPercent = Math.min(100, (collectedCount / entriesPerCycle) * 100);
   const conn = getConnectionStatusText(widget);
@@ -90,7 +92,21 @@ export function SignalWidget({
     entryByNumber.set(entry.entryNumber, entry);
   }
 
-  const slotNumbers = Array.from({length: entriesPerCycle}, (_, idx) => idx + 1);
+  const allSlots = Array.from({length: entriesPerCycle}, (_, idx) => idx + 1);
+  let visibleSlots = allSlots;
+  if (visibleEntriesLimit === 0) {
+    visibleSlots = [];
+  } else if (visibleEntriesLimit !== 'all' && entriesPerCycle > visibleEntriesLimit) {
+    const endSlot = Math.max(
+      visibleEntriesLimit,
+      Math.min(
+        entriesPerCycle,
+        collectedCount + (widget.inFlightEntryNumber !== null ? 1 : 0)
+      )
+    );
+    const startSlot = Math.max(1, endSlot - visibleEntriesLimit + 1);
+    visibleSlots = allSlots.slice(startSlot - 1, endSlot);
+  }
 
   return (
     <article
@@ -172,11 +188,12 @@ export function SignalWidget({
           <button
             type="button"
             onClick={() => onReset(widget.id)}
-            title="Reset current cycle"
-            aria-label={`Reset ${widget.pair}`}
-            className="p-2 rounded-lg text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+            title="Reset and refresh widget cycle"
+            aria-label={`Reset and refresh ${widget.pair}`}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Reset</span>
           </button>
 
           <button
@@ -272,90 +289,96 @@ export function SignalWidget({
             </div>
           )}
 
-          {/* 12 Signal Entries Table */}
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/60 max-h-[340px] overflow-y-auto terminal-scroll">
-            {slotNumbers.map((slotNum) => {
-              const entry = entryByNumber.get(slotNum);
-              const isInFlight = widget.inFlightEntryNumber === slotNum;
-              const offsetLabel = formatTimeOffset(slotNum * pollingIntervalSec);
+          {/* Signal Entries Table (No Scrollbar — All Selected Slots Visible) */}
+          {visibleSlots.length === 0 ? (
+            <div className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 font-mono">
+              Individual signal rows hidden (adjust in Settings → Visible Signal Rows).
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              {visibleSlots.map((slotNum) => {
+                const entry = entryByNumber.get(slotNum);
+                const isInFlight = widget.inFlightEntryNumber === slotNum;
+                const offsetLabel = formatTimeOffset(slotNum * pollingIntervalSec);
 
-              if (!entry) {
+                if (!entry) {
+                  return (
+                    <div
+                      key={slotNum}
+                      className={`flex items-center justify-between px-4 py-1.5 text-xs font-mono tabular-nums ${
+                        isInFlight
+                          ? 'bg-sky-500/5 text-sky-600 dark:text-sky-400'
+                          : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-16 font-medium">
+                          ENTRY {String(slotNum).padStart(2, '0')}
+                        </span>
+                        <span>{offsetLabel}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {isInFlight ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Fetching...</span>
+                          </>
+                        ) : (
+                          <span>Queued</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const reqStatus = getRequestStatusLabel(entry);
+                const animClass = animationsEnabled ? 'animate-signal-in' : '';
+
                 return (
                   <div
                     key={slotNum}
-                    className={`flex items-center justify-between px-4 py-2 text-xs font-mono tabular-nums ${
-                      isInFlight
-                        ? 'bg-sky-500/5 text-sky-600 dark:text-sky-400'
-                        : 'text-slate-400 dark:text-slate-500'
-                    }`}
+                    className={`flex items-center justify-between gap-2 px-4 py-1.5 text-xs font-mono tabular-nums ${animClass} hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-16 font-medium">
-                        ENTRY {String(slotNum).padStart(2, '0')}
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                      <span className="w-16 shrink-0 font-semibold text-slate-700 dark:text-slate-200">
+                        ENTRY {String(entry.entryNumber).padStart(2, '0')}
                       </span>
-                      <span>{offsetLabel}</span>
+                      <span className="text-slate-400 dark:text-slate-500 hidden sm:inline">
+                        {entry.scheduledOffsetLabel}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        {entry.timestamp}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      {isInFlight ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          <span>Fetching...</span>
-                        </>
-                      ) : (
-                        <span>Queued</span>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className={`text-[11px] ${reqStatus.cls}`}>
+                        {reqStatus.text}
+                      </span>
+                      {entry.signal === 'UP' && (
+                        <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                          <span>UP</span>
+                        </span>
+                      )}
+                      {entry.signal === 'DOWN' && (
+                        <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold">
+                          <ArrowDownRight className="h-3.5 w-3.5" />
+                          <span>DOWN</span>
+                        </span>
+                      )}
+                      {entry.signal === 'N/A' && (
+                        <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold">
+                          <Minus className="h-3.5 w-3.5" />
+                          <span>N/A</span>
+                        </span>
                       )}
                     </div>
                   </div>
                 );
-              }
-
-              const reqStatus = getRequestStatusLabel(entry);
-              const animClass = animationsEnabled ? 'animate-signal-in' : '';
-
-              return (
-                <div
-                  key={slotNum}
-                  className={`flex items-center justify-between gap-2 px-4 py-2 text-xs font-mono tabular-nums ${animClass} hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors`}
-                >
-                  <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <span className="w-16 shrink-0 font-semibold text-slate-700 dark:text-slate-200">
-                      ENTRY {String(entry.entryNumber).padStart(2, '0')}
-                    </span>
-                    <span className="text-slate-400 dark:text-slate-500 hidden sm:inline">
-                      {entry.scheduledOffsetLabel}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400 truncate">
-                      {entry.timestamp}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span className={`text-[11px] ${reqStatus.cls}`}>
-                      {reqStatus.text}
-                    </span>
-                    {entry.signal === 'UP' && (
-                      <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                        <span>UP</span>
-                      </span>
-                    )}
-                    {entry.signal === 'DOWN' && (
-                      <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold">
-                        <ArrowDownRight className="h-3.5 w-3.5" />
-                        <span>DOWN</span>
-                      </span>
-                    )}
-                    {entry.signal === 'N/A' && (
-                      <span className="inline-flex items-center gap-1 min-w-[60px] justify-center px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold">
-                        <Minus className="h-3.5 w-3.5" />
-                        <span>N/A</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+              })}
+            </div>
+          )}
 
           {/* Live Analysis Section */}
           <div className="px-4 py-3.5 border-t border-slate-200 dark:border-slate-800/80 space-y-2.5">
@@ -414,19 +437,37 @@ export function SignalWidget({
           </div>
 
           {/* Entry 13: Final Suggested Signal */}
-          <div className="p-4 border-t border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-[#0B101B]">
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-[#0B101B] space-y-2.5">
             {!finalRecommendation ? (
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="space-y-2">
                 <div>
-                  <div className="font-mono font-semibold text-slate-600 dark:text-slate-300">
-                    ENTRY 13: FINAL SUGGESTION
+                  <div className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    ENTRY 13: NEXT CANDLE PREDICTION
                   </div>
-                  <div className="text-slate-500 dark:text-slate-400 mt-0.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {collectedCount === 0
                       ? 'Awaiting first API response...'
                       : `Provisional majority: ${analysis.provisionalDirection.replace(/_/g, ' ')} (finalizes at ${entriesPerCycle}/${entriesPerCycle})`}
                   </div>
                 </div>
+                {previousRecommendation && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80 text-xs font-mono tabular-nums">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Prev Cycle #{previousRecommendation.cycleNumber} ({previousRecommendation.completedAt}):
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        previousRecommendation.type === 'ENTER_ON_UP'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : previousRecommendation.type === 'ENTER_ON_DOWN'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {previousRecommendation.label} ({Math.max(previousRecommendation.upPercentage, previousRecommendation.downPercentage).toFixed(1)}%)
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <div
@@ -441,7 +482,7 @@ export function SignalWidget({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-[11px] font-mono font-semibold tracking-wider opacity-80">
-                      FINAL SIGNAL · ENTRY 13
+                      NEXT CANDLE SIGNAL · ENTRY 13
                     </div>
                     <div className="mt-1 font-display text-lg font-extrabold tracking-tight">
                       {finalRecommendation.label}

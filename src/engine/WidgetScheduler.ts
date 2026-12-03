@@ -45,6 +45,7 @@ export class WidgetScheduler {
 
   private entries: SignalEntry[] = [];
   private finalRecommendation: FinalRecommendation | null = null;
+  private previousRecommendation: FinalRecommendation | null = null;
 
   private nextEntryNumber = 1;
   private cycleStartAtMs = 0;
@@ -107,6 +108,7 @@ export class WidgetScheduler {
       entries: [...this.entries],
       analysis,
       finalRecommendation: this.finalRecommendation,
+      previousRecommendation: this.previousRecommendation,
       inFlightEntryNumber: this.inFlightEntryNumber,
       countdownSeconds,
       connectionHealth:
@@ -187,6 +189,7 @@ export class WidgetScheduler {
     this.phase = 'collecting';
     this.entries = [];
     this.finalRecommendation = null;
+    this.previousRecommendation = null;
     this.nextEntryNumber = 1;
     this.lastError = null;
     this.isCorsSuspected = false;
@@ -267,7 +270,10 @@ export class WidgetScheduler {
   private beginNextCycle(now: number): void {
     const intervalMs = this.settings.pollingIntervalSec * 1000;
 
-    // Clear previous active 12 rows and recommendation, increment cycle
+    // Preserve completed cycle result as previous-candle reference, then clear active cycle
+    if (this.finalRecommendation) {
+      this.previousRecommendation = this.finalRecommendation;
+    }
     this.cycleEpoch += 1;
     this.cycleNumber += 1;
     this.phase = 'collecting';
